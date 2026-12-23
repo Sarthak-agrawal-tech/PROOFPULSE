@@ -10,8 +10,10 @@ import { prisma } from "./database.js";
 export type Status = "queued" | "analyzing" | "needs_configuration" | "needs_research" | "research_complete" | "failed" | "interrupted";
 export type Investigation = { id: string; claim: string; status: Status; createdAt: string; ownerUserId: string; analysis?: ClaimAnalysis; contributions: EvidenceContribution[]; snapshots: SnapshotDocument[] };
 export type MediaAsset = { id: string; publicId: string; secureUrl: string; mimeType: string; sizeBytes: number; checksum?: string; relationType?: string; relationId?: string; createdAt: string; ownerUserId: string };
+export type AnalyticsEvent = { id: string; investigationId: string; eventType: "view" | "share"; createdAt: string };
 const storePath = fileURLToPath(new URL("../data/investigations.json", import.meta.url));
 const mediaStorePath = fileURLToPath(new URL("../data/media-assets.json", import.meta.url));
+const analyticsStorePath = fileURLToPath(new URL("../data/analytics-events.json", import.meta.url));
 mkdirSync(dirname(storePath), { recursive: true });
 function readStore(): Investigation[] {
   if (!existsSync(storePath)) return [];
@@ -37,6 +39,12 @@ function readMediaStore(): MediaAsset[] {
   catch (error) { console.error("Could not read media store", error instanceof Error ? error.message : "Unknown error"); return []; }
 }
 export const mediaAssets = new Map(readMediaStore().map((asset) => [asset.id, asset]));
+function readAnalyticsStore(): AnalyticsEvent[] {
+  if (!existsSync(analyticsStorePath)) return [];
+  try { const value: unknown = JSON.parse(readFileSync(analyticsStorePath, "utf8")); return Array.isArray(value) ? value as AnalyticsEvent[] : []; }
+  catch (error) { console.error("Could not read analytics store", error instanceof Error ? error.message : "Unknown error"); return []; }
+}
+export const analyticsEvents = new Map(readAnalyticsStore().map((event) => [event.id, event]));
 let revision = 0;
 function saveJsonStore() {
   const current = ++revision;
@@ -53,6 +61,9 @@ export async function initializePersistence() {
   if (!prisma) return;
   const records = await prisma.investigation.findMany({ include: { contributions: true, snapshots: true }, orderBy: { createdAt: "asc" } });
   const storedMedia = await prisma.mediaAsset.findMany({ orderBy: { createdAt: "asc" } });
+  const storedEvents = await prisma.investigationAnalyticsEvent.findMany({ orderBy: { createdAt: "asc" } });
+  analyticsEvents.clear();
+  for (const event of storedEvents) analyticsEvents.set(event.id, { ...event, eventType: event.eventType as AnalyticsEvent["eventType"], createdAt: event.createdAt.toISOString() });
   mediaAssets.clear();
   for (const asset of storedMedia) mediaAssets.set(asset.id, {
     ...asset,
@@ -175,5 +186,19 @@ export async function addMediaAsset(asset: MediaAsset) {
   if ([...mediaAssets.values()].some((existing) => existing.publicId === asset.publicId)) return false;
   mediaAssets.set(asset.id, asset);
   try { await saveStore(); } catch (error) { mediaAssets.delete(asset.id); throw error; }
+  return true;
+}
+export async function addAnalyticsEvent(investigationId: string, eventType: AnalyticsEvent["eventType"], id: string) {
+  if (analyticsEvents.has(id)) return false;
+  const event: AnalyticsEvent = { id, investigationId, eventType, createdAt: new Date().toISOString() };
+  if (prisma) {
+    try { await prisma.investigationAnalyticsEvent.create({ data: event }); }
+    catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return false;
+      throw error;
+    }
+  }
+  analyticsEvents.set(id, event);
+  if (!prisma) writeFileSync(analyticsStorePath, JSON.stringify([...analyticsEvents.values()], null, 2), "utf8");
   return true;
 }

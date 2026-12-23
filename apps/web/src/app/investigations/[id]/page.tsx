@@ -10,7 +10,8 @@ type ResearchSource = { title: string; url: string; snippet: string; score: numb
 type Analysis = { summary: string; atomicClaims: Array<{ text: string; type: string; rationale: string }>; limitations: string[]; researchSources?: ResearchSource[] };
 type Snapshot = { investigationId: string; version: number; createdAt: string; contentSha256: string };
 type MediaAsset = { id: string; publicId: string; secureUrl: string; mimeType: string; sizeBytes: number; createdAt: string };
-type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[]; mediaAssets: MediaAsset[] };
+type Analytics = { views: number; shares: number; contributions: number };
+type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[]; mediaAssets: MediaAsset[]; analytics?: Analytics };
 
 const statusCopy: Record<string, string> = {
   queued: "Queued for claim analysis",
@@ -23,13 +24,29 @@ const statusCopy: Record<string, string> = {
 };
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
-function ShareInvestigation({ claim }: { claim: string }) {
+async function recordAnalytics(id: string, eventType: "view" | "share", eventId: string): Promise<Analytics | undefined> {
+  try {
+    const response = await fetch(`${apiUrl}/api/investigations/${id}/analytics`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eventType, eventId }),
+      keepalive: true,
+    });
+    if (!response.ok) return;
+    const result = await response.json() as { analytics?: Analytics };
+    return result.analytics;
+  } catch { return; }
+}
+
+function ShareInvestigation({ id, claim, onAnalytics }: { id: string; claim: string; onAnalytics: (analytics: Analytics) => void }) {
   const [message, setMessage] = useState("");
   async function share() {
     const url = window.location.href;
     try {
       if (navigator.share) await navigator.share({ title: "PROOFPULSE investigation", text: claim, url });
       else { await navigator.clipboard.writeText(url); setMessage("Link copied."); }
+      const analytics = await recordAnalytics(id, "share", crypto.randomUUID());
+      if (analytics) onAnalytics(analytics);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setMessage("Could not share this link. Copy the page URL from your browser.");
@@ -150,6 +167,18 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
   const [error, setError] = useState("");
   useEffect(() => { let active = true; params.then(({ id: value }) => { if (active) setId(value); }); return () => { active = false; }; }, [params]);
   useEffect(() => {
+    if (!id) return;
+    const key = `proofpulse:view:${id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      const eventId = crypto.randomUUID();
+      sessionStorage.setItem(key, eventId);
+      void recordAnalytics(id, "view", eventId).then(analytics => {
+        if (analytics) setItem(current => current ? { ...current, analytics } : current);
+      });
+    } catch { /* Analytics are optional when browser storage is unavailable. */ }
+  }, [id]);
+  useEffect(() => {
     if (!id) return; let active = true; let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
@@ -168,7 +197,12 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
     <p className="eyebrow">INVESTIGATION / {id.slice(0, 8).toUpperCase()}</p><h1 className="report-title">Claim investigation</h1>
     {error ? <p className="intro">{error}</p> : item ? <>
       <div className="claim-card"><span className="label">CLAIM SUBMITTED</span><p>{item.claim}</p></div>
-      <ShareInvestigation claim={item.claim} />
+      <ShareInvestigation id={item.id} claim={item.claim} onAnalytics={analytics => setItem(current => current ? { ...current, analytics } : current)} />
+      <div className="analytics-strip" aria-label="Investigation activity">
+        <div><strong>{item.analytics?.views ?? 0}</strong><span>Views</span></div>
+        <div><strong>{item.analytics?.shares ?? 0}</strong><span>Shares</span></div>
+        <div><strong>{item.analytics?.contributions ?? item.contributions.length}</strong><span>Sources submitted</span></div>
+      </div>
       <div className="queue-card"><span className="queue-dot"/><div><strong>{statusCopy[item.status] ?? item.status}</strong><p>{item.status === "needs_research" ? "Claim decomposition is saved. Configure TAVILY_API_KEY and check the API logs; no factual verdict has been made." : item.status === "needs_configuration" ? "Add GEMINI_API_KEY to the local API environment and restart the API." : item.status === "research_complete" ? "These are automated search leads. They have not been checked for reliability and are not a verdict." : item.status === "failed" ? "Check the API logs and Gemini access, then retry." : item.status === "interrupted" ? "The claim is saved. Submit it again to retry analysis." : "This page updates as analysis and research finish."}</p></div></div>
       {item.analysis && <>
         <div className="claim-card"><span className="label">NEUTRAL SUMMARY</span><p>{item.analysis.summary}</p></div>
@@ -181,7 +215,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
       </>}
       <SnapshotPanel item={item} onCreated={snapshot => setItem(current => current ? { ...current, snapshots: [...current.snapshots, snapshot] } : current)} />
       <section className="community-section"><p className="eyebrow">MEDIA EVIDENCE</p><h2 className="section-title">Images, video, and documents</h2><p className="community-copy">Upload supporting files. Their UploadThing URL, size, type, and owner are recorded with this investigation.</p><MediaUploader item={item} onUploaded={asset => setItem(current => current ? { ...current, mediaAssets: [...current.mediaAssets, asset] } : current)} /></section>
-      <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution] } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section>
+      <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution], analytics: { views: current.analytics?.views ?? 0, shares: current.analytics?.shares ?? 0, contributions: current.contributions.length + 1 } } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section>
     </> : <p className="intro">Loading investigation…</p>}
   </section></main>;
 }

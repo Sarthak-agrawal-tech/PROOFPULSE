@@ -24,6 +24,8 @@ npm run dev:api
 
 The landing page is at `http://localhost:3000`; the API health endpoint is `http://localhost:4000/health`. Submitting a claim opens its report. Gemini creates a neutral summary and atomic claims; Tavily retrieves unreviewed research leads for each atomic claim when `TAVILY_API_KEY` is configured. The report never treats search results as a factual verdict. The investigation owner can create versioned report snapshots with SHA-256 integrity checks. The public report accepts source contributions with a relevance note and duplicate URL check. Each stays pending review.
 
+Public investigation pages show aggregate view and share counts alongside submitted source totals. Analytics events use random, event-scoped IDs and do not store visitor IP addresses or account IDs.
+
 ## Current persistence
 
 With `DATABASE_URL` configured, the API stores investigations, contributions, and Clerk-linked users in PostgreSQL through Prisma. Use a Supabase session pooler URL for `DATABASE_URL`; set `DIRECT_URL` if you have a direct connection available for migrations. Without a database URL, it falls back to `apps/api/data/investigations.json` (git-ignored) for local development. The initial schema and migration are in `apps/api/prisma`; use `npm run db:migrate --prefix apps/api` to create tables in a configured development database.

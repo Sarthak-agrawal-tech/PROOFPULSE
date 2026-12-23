@@ -27,6 +27,7 @@ model Investigation {
   owner          User                   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   contributions  EvidenceContribution[]
   snapshots      InvestigationSnapshot[]
+  analyticsEvents InvestigationAnalyticsEvent[]
 
   @@index([ownerUserId, createdAt])
   @@index([status, createdAt])
@@ -77,4 +78,14 @@ model MediaAsset {
 
   @@index([ownerUserId, createdAt])
   @@index([relationType, relationId])
+}
+
+model InvestigationAnalyticsEvent {
+  id             String        @id
+  investigationId String
+  investigation  Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  eventType      String        @db.VarChar(16)
+  createdAt      DateTime      @default(now())
+
+  @@index([investigationId, eventType, createdAt])
 }

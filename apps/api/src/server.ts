@@ -4,7 +4,7 @@ import express from "express";
 import { clerkMiddleware, getAuth } from "@clerk/express";
 import { createRouteHandler } from "uploadthing/express";
 import { contributionSchema, submitClaimSchema } from "../../../packages/shared/src/index.js";
-import { addContribution, createInvestigation, initializePersistence, investigations, mediaAssets, saveStore, type Investigation } from "./persistence.js";
+import { addAnalyticsEvent, addContribution, analyticsEvents, createInvestigation, initializePersistence, investigations, mediaAssets, saveStore, type Investigation } from "./persistence.js";
 import { analyzeClaim } from "./gemini.js";
 import { researchClaims } from "./research.js";
 import { createSnapshot, verifySnapshot } from "../../../packages/snapshots/src/index.js";
@@ -73,7 +73,40 @@ app.get("/api/investigations/:id", (request, response) => {
   const investigation = investigations.get(request.params.id);
   if (!investigation) return response.status(404).json({ error: "Investigation not found." });
   const relatedMedia = [...mediaAssets.values()].filter((asset) => asset.relationType === "investigation" && asset.relationId === investigation.id);
-  return response.json({ ...investigation, mediaAssets: relatedMedia });
+  const events = [...analyticsEvents.values()].filter((event) => event.investigationId === investigation.id);
+  return response.json({
+    ...investigation,
+    mediaAssets: relatedMedia,
+    analytics: {
+      views: events.filter((event) => event.eventType === "view").length,
+      shares: events.filter((event) => event.eventType === "share").length,
+      contributions: investigation.contributions.length,
+    },
+  });
+});
+
+app.post("/api/investigations/:id/analytics", async (request, response) => {
+  const investigation = investigations.get(request.params.id);
+  if (!investigation) return response.status(404).json({ error: "Investigation not found." });
+  const { eventType, eventId } = request.body ?? {};
+  if ((eventType !== "view" && eventType !== "share") || typeof eventId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+    return response.status(400).json({ error: "A valid analytics event is required." });
+  }
+  try {
+    const created = await addAnalyticsEvent(investigation.id, eventType, eventId);
+    const events = [...analyticsEvents.values()].filter((event) => event.investigationId === investigation.id);
+    return response.status(created ? 201 : 200).json({
+      recorded: created,
+      analytics: {
+        views: events.filter((event) => event.eventType === "view").length,
+        shares: events.filter((event) => event.eventType === "share").length,
+        contributions: investigation.contributions.length,
+      },
+    });
+  } catch (error) {
+    console.error("Could not record investigation analytics", error instanceof Error ? error.message : "Unknown error");
+    return response.status(503).json({ error: "Analytics are temporarily unavailable." });
+  }
 });
 
 app.post("/api/investigations/:id/snapshots", async (request, response) => {
