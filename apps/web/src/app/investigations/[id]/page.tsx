@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { AuthControls, SignInPrompt } from "../../../components/auth-controls";
 import { useUploadThing } from "../../../lib/uploadthing";
+import { Button } from "@/components/ui/button";
 
 type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: string };
 type ResearchSource = { title: string; url: string; snippet: string; score: number; atomicClaim: string };
@@ -34,7 +35,7 @@ function ShareInvestigation({ claim }: { claim: string }) {
       setMessage("Could not share this link. Copy the page URL from your browser.");
     }
   }
-  return <div className="share-row"><button type="button" onClick={() => void share()}>Share investigation</button><span role="status">{message}</span></div>;
+  return <div className="share-row"><Button type="button" onClick={() => void share()}>Share investigation</Button><span role="status">{message}</span></div>;
 }
 
 function ContributionForm({ id, onAdded }: { id: string; onAdded: (item: Contribution) => void }) {

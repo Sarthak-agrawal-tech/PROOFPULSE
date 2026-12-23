@@ -36,7 +36,7 @@ Community-submitted sources are visibly marked pending review. Supabase stores i
 
 ## Layout
 
-- `apps/web` — Next.js public interface
+- `apps/web` — Next.js public interface with Tailwind CSS 4 and shadcn/ui components
 - `apps/api` — Express API, file store, and Gemini provider
 - `packages/shared` — shared schemas and types
 - `packages/snapshots` — canonical snapshot serialization and integrity hashing
