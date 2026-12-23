@@ -39,7 +39,6 @@ model InvestigationSnapshot {
   version            Int
   contentSha256      String        @db.Char(64)
   content            Json
-  irysTransactionId  String?       @unique @db.VarChar(128)
   createdAt          DateTime      @default(now())
 
   @@unique([investigationId, version])

@@ -12,7 +12,6 @@ export interface InvestigationSnapshot extends SnapshotContent {
   investigationId: string;
   version: number;
   createdAt: string;
-  previousRecordId?: string;
   contentSha256: string;
 }
 
@@ -46,7 +45,6 @@ export function createSnapshot(input: {
   investigationId: string;
   version: number;
   createdAt?: string;
-  previousRecordId?: string;
   content: SnapshotContent;
 }): InvestigationSnapshot {
   if (!Number.isInteger(input.version) || input.version < 1) throw new RangeError("Snapshot version must be a positive integer.");
@@ -55,7 +53,6 @@ export function createSnapshot(input: {
     investigationId: input.investigationId,
     version: input.version,
     createdAt: input.createdAt ?? new Date().toISOString(),
-    ...(input.previousRecordId ? { previousRecordId: input.previousRecordId } : {}),
     ...input.content,
   };
   return { ...body, contentSha256: digest(body) };

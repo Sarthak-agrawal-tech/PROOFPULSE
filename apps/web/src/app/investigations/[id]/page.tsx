@@ -6,8 +6,9 @@ import { AuthControls, SignInPrompt } from "../../../components/auth-controls";
 type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: string };
 type ResearchSource = { title: string; url: string; snippet: string; score: number; atomicClaim: string };
 type Analysis = { summary: string; atomicClaims: Array<{ text: string; type: string; rationale: string }>; limitations: string[]; researchSources?: ResearchSource[] };
-type Snapshot = { investigationId: string; version: number; createdAt: string; contentSha256: string; previousRecordId?: string };
-type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[] };
+type Snapshot = { investigationId: string; version: number; createdAt: string; contentSha256: string };
+type MediaAsset = { id: string; publicId: string; secureUrl: string; mimeType: string; sizeBytes: number; createdAt: string };
+type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[]; mediaAssets: MediaAsset[] };
 
 const statusCopy: Record<string, string> = {
   queued: "Queued for claim analysis",
@@ -72,7 +73,7 @@ function SnapshotPanel({ item, onCreated }: { item: Investigation; onCreated: (s
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not create snapshot.");
       onCreated(data.snapshot);
-      setMessage("Version saved with a SHA-256 integrity hash. Irys upload is not configured yet.");
+      setMessage("Version saved with a SHA-256 integrity hash.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not create snapshot."); }
     finally { setBusy(false); }
   }
@@ -85,9 +86,53 @@ function SnapshotPanel({ item, onCreated }: { item: Investigation; onCreated: (s
       <div className="contribution-head"><span>VERSION {snapshot.version}</span><span>{new Date(snapshot.createdAt).toLocaleString()}</span></div>
       <code>{snapshot.contentSha256}</code>
       <a href={`${apiUrl}/api/investigations/${item.id}/snapshots/${snapshot.version}/verify`} target="_blank" rel="noreferrer">Verify hash ↗</a>
-      {snapshot.previousRecordId && <p>Previous Irys record: {snapshot.previousRecordId}</p>}
     </article>)}</div>}
   </section>;
+}
+
+function MediaUploader({ item, onUploaded }: { item: Investigation; onUploaded: (asset: MediaAsset) => void }) {
+  const { getToken } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function upload(file?: File) {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) { setMessage("Choose a file smaller than 50 MB."); return; }
+    setBusy(true); setMessage("Preparing secure upload…");
+    try {
+      const token = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? await getToken() : null;
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+      const signatureResponse = await fetch(`${apiUrl}/api/media/signature`, { method: "POST", headers: authHeaders });
+      const signatureData = await signatureResponse.json();
+      if (!signatureResponse.ok) throw new Error(signatureData.error ?? "Could not authorize upload.");
+      const form = new FormData();
+      form.append("file", file); form.append("api_key", signatureData.apiKey);
+      form.append("timestamp", String(signatureData.timestamp)); form.append("folder", signatureData.folder);
+      form.append("signature", signatureData.signature);
+      setMessage("Uploading to Cloudinary…");
+      const cloudinaryResponse = await fetch(`https://api.cloudinary.com/v1_1/${signatureData.cloudName}/${signatureData.resourceType}/upload`, { method: "POST", body: form });
+      const cloudinaryData = await cloudinaryResponse.json();
+      if (!cloudinaryResponse.ok) throw new Error(cloudinaryData.error?.message ?? "Cloudinary upload failed.");
+      const saveResponse = await fetch(`${apiUrl}/api/media/assets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ publicId: cloudinaryData.public_id, resourceType: cloudinaryData.resource_type, investigationId: item.id }),
+      });
+      const savedData = await saveResponse.json();
+      if (!saveResponse.ok) throw new Error(savedData.error ?? "Could not save uploaded media details.");
+      onUploaded(savedData.asset); setMessage("File uploaded and attached to this investigation.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Upload failed."); }
+    finally { setBusy(false); }
+  }
+  return <div className="media-uploader">
+    <label className="media-picker">{busy ? "Uploading…" : "Upload image, video, or document"}<input type="file" accept="image/*,video/*,.pdf,.doc,.docx,.txt,.ppt,.pptx,.xls,.xlsx,.csv" disabled={busy} onChange={event => { void upload(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+    <span role="status">{message || "Files are uploaded directly to Cloudinary."}</span>
+    {item.mediaAssets.length > 0 && <div className="media-list">{item.mediaAssets.map(asset => <article className="media-card" key={asset.id}>
+      {asset.mimeType.startsWith("image/") && <img src={asset.secureUrl} alt="Investigation attachment" />}
+      {asset.mimeType.startsWith("video/") && <video src={asset.secureUrl} controls preload="metadata" />}
+      <a href={asset.secureUrl} target="_blank" rel="noreferrer">{asset.publicId.split("/").at(-1)} ↗</a>
+      <small>{asset.mimeType} · {(asset.sizeBytes / (1024 * 1024)).toFixed(1)} MB</small>
+    </article>)}</div>}
+  </div>;
 }
 
 export default function InvestigationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -125,6 +170,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
         </> : item.status === "research_complete" ? <p className="caveat"><strong>No search leads found.</strong> Tavily returned no matching results for these statements. {item.analysis.limitations.join(" ")}</p> : <p className="caveat"><strong>Research required.</strong> {item.analysis.limitations.join(" ")} Candidate sources could not be retrieved.</p>}
       </>}
       <SnapshotPanel item={item} onCreated={snapshot => setItem(current => current ? { ...current, snapshots: [...current.snapshots, snapshot] } : current)} />
+      <section className="community-section"><p className="eyebrow">MEDIA EVIDENCE</p><h2 className="section-title">Images, video, and documents</h2><p className="community-copy">Upload supporting files. Their Cloudinary URL, size, type, and owner are recorded with this investigation.</p><MediaUploader item={item} onUploaded={asset => setItem(current => current ? { ...current, mediaAssets: [...current.mediaAssets, asset] } : current)} /></section>
       <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution] } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section>
     </> : <p className="intro">Loading investigation…</p>}
   </section></main>;

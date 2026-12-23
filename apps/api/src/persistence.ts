@@ -3,13 +3,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimAnalysis, EvidenceContribution } from "../../../packages/shared/src/index.js";
-import type { InvestigationSnapshot as SnapshotDocument } from "../../../packages/irys/src/index.js";
+import type { InvestigationSnapshot as SnapshotDocument } from "../../../packages/snapshots/src/index.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import { prisma } from "./database.js";
 
 export type Status = "queued" | "analyzing" | "needs_configuration" | "needs_research" | "research_complete" | "failed" | "interrupted";
 export type Investigation = { id: string; claim: string; status: Status; createdAt: string; ownerUserId: string; analysis?: ClaimAnalysis; contributions: EvidenceContribution[]; snapshots: SnapshotDocument[] };
+export type MediaAsset = { id: string; publicId: string; secureUrl: string; mimeType: string; sizeBytes: number; checksum?: string; relationType?: string; relationId?: string; createdAt: string; ownerUserId: string };
 const storePath = fileURLToPath(new URL("../data/investigations.json", import.meta.url));
+const mediaStorePath = fileURLToPath(new URL("../data/media-assets.json", import.meta.url));
 mkdirSync(dirname(storePath), { recursive: true });
 function readStore(): Investigation[] {
   if (!existsSync(storePath)) return [];
@@ -29,6 +31,12 @@ function readStore(): Investigation[] {
   catch (error) { console.error("Could not read investigation store", error instanceof Error ? error.message : "Unknown error"); return []; }
 }
 export const investigations = new Map(readStore().map((item) => [item.id, item]));
+function readMediaStore(): MediaAsset[] {
+  if (!existsSync(mediaStorePath)) return [];
+  try { const value: unknown = JSON.parse(readFileSync(mediaStorePath, "utf8")); return Array.isArray(value) ? value as MediaAsset[] : []; }
+  catch (error) { console.error("Could not read media store", error instanceof Error ? error.message : "Unknown error"); return []; }
+}
+export const mediaAssets = new Map(readMediaStore().map((asset) => [asset.id, asset]));
 let revision = 0;
 function saveJsonStore() {
   const current = ++revision;
@@ -36,9 +44,23 @@ function saveJsonStore() {
   writeFileSync(temporaryPath, JSON.stringify([...investigations.values()], null, 2), "utf8");
   renameSync(temporaryPath, storePath);
 }
+function saveJsonMediaStore() {
+  const temporaryPath = `${mediaStorePath}.${++revision}.tmp`;
+  writeFileSync(temporaryPath, JSON.stringify([...mediaAssets.values()], null, 2), "utf8");
+  renameSync(temporaryPath, mediaStorePath);
+}
 export async function initializePersistence() {
   if (!prisma) return;
   const records = await prisma.investigation.findMany({ include: { contributions: true, snapshots: true }, orderBy: { createdAt: "asc" } });
+  const storedMedia = await prisma.mediaAsset.findMany({ orderBy: { createdAt: "asc" } });
+  mediaAssets.clear();
+  for (const asset of storedMedia) mediaAssets.set(asset.id, {
+    ...asset,
+    checksum: asset.checksum ?? undefined,
+    relationType: asset.relationType ?? undefined,
+    relationId: asset.relationId ?? undefined,
+    createdAt: asset.createdAt.toISOString(),
+  });
   if (records.length > 0) {
     investigations.clear();
     for (const record of records) {
@@ -68,7 +90,7 @@ export async function initializePersistence() {
   }
 }
 export async function saveStore() {
-  if (!prisma) { saveJsonStore(); return; }
+  if (!prisma) { saveJsonStore(); saveJsonMediaStore(); return; }
   const items = [...investigations.values()];
   for (const item of items) {
     await prisma.user.upsert({ where: { id: item.ownerUserId }, create: { id: item.ownerUserId }, update: {} });
@@ -110,11 +132,29 @@ export async function saveStore() {
           contentSha256: snapshot.contentSha256,
           content: snapshot as unknown as Prisma.InputJsonValue,
           createdAt: new Date(snapshot.createdAt),
-          irysTransactionId: null,
         },
         update: {},
       });
     }
+  }
+  for (const asset of mediaAssets.values()) {
+    await prisma.user.upsert({ where: { id: asset.ownerUserId }, create: { id: asset.ownerUserId }, update: {} });
+    await prisma.mediaAsset.upsert({
+      where: { publicId: asset.publicId },
+      create: {
+        id: asset.id,
+        publicId: asset.publicId,
+        secureUrl: asset.secureUrl,
+        mimeType: asset.mimeType,
+        sizeBytes: asset.sizeBytes,
+        checksum: asset.checksum ?? null,
+        relationType: asset.relationType ?? null,
+        relationId: asset.relationId ?? null,
+        createdAt: new Date(asset.createdAt),
+        ownerUserId: asset.ownerUserId,
+      },
+      update: {},
+    });
   }
 }
 export async function createInvestigation(claim: string, ownerUserId: string): Promise<Investigation> {
@@ -129,5 +169,11 @@ export async function addContribution(item: Investigation, contribution: Omit<Ev
   if (duplicate) return false;
   item.contributions.push({ ...contribution, url: normalizedUrl.href, id: randomUUID(), createdAt: new Date().toISOString(), reviewStatus: "pending_review", submitterUserId });
   try { await saveStore(); } catch (error) { item.contributions.pop(); throw error; }
+  return true;
+}
+export async function addMediaAsset(asset: MediaAsset) {
+  if ([...mediaAssets.values()].some((existing) => existing.publicId === asset.publicId)) return false;
+  mediaAssets.set(asset.id, asset);
+  try { await saveStore(); } catch (error) { mediaAssets.delete(asset.id); throw error; }
   return true;
 }

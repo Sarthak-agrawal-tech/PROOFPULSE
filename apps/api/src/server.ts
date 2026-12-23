@@ -1,13 +1,14 @@
 import "./env.js";
+import { randomUUID } from "node:crypto";
 import cors from "cors";
 import express from "express";
 import { clerkMiddleware, getAuth } from "@clerk/express";
 import { v2 as cloudinary } from "cloudinary";
 import { contributionSchema, submitClaimSchema } from "../../../packages/shared/src/index.js";
-import { addContribution, createInvestigation, initializePersistence, investigations, saveStore, type Investigation } from "./persistence.js";
+import { addContribution, addMediaAsset, createInvestigation, initializePersistence, investigations, mediaAssets, saveStore, type Investigation } from "./persistence.js";
 import { analyzeClaim } from "./gemini.js";
 import { researchClaims } from "./research.js";
-import { createSnapshot, verifySnapshot } from "../../../packages/irys/src/index.js";
+import { createSnapshot, verifySnapshot } from "../../../packages/snapshots/src/index.js";
 
 const app = express();
 const port = Number(process.env.API_PORT ?? 4000);
@@ -66,7 +67,8 @@ app.post("/api/investigations", async (request, response) => {
 app.get("/api/investigations/:id", (request, response) => {
   const investigation = investigations.get(request.params.id);
   if (!investigation) return response.status(404).json({ error: "Investigation not found." });
-  return response.json(investigation);
+  const relatedMedia = [...mediaAssets.values()].filter((asset) => asset.relationType === "investigation" && asset.relationId === investigation.id);
+  return response.json({ ...investigation, mediaAssets: relatedMedia });
 });
 
 app.post("/api/investigations/:id/snapshots", async (request, response) => {
@@ -88,7 +90,7 @@ app.post("/api/investigations/:id/snapshots", async (request, response) => {
   investigation.snapshots.push(snapshot);
   try {
     await saveStore();
-    return response.status(201).json({ snapshot, storedOnIrys: false });
+    return response.status(201).json({ snapshot });
   } catch (error) {
     investigation.snapshots.pop();
     console.error("Could not persist investigation snapshot", error instanceof Error ? error.message : "Unknown error");
@@ -130,7 +132,61 @@ app.post("/api/media/signature", (request, response) => {
   const timestamp = Math.floor(Date.now() / 1000);
   const params = { folder: `proofpulse/${userId}`, timestamp };
   const signature = cloudinary.utils.api_sign_request(params, apiSecret);
-  return response.json({ cloudName, apiKey, timestamp, folder: params.folder, signature });
+  return response.json({ cloudName, apiKey, timestamp, folder: params.folder, resourceType: "auto", signature });
+});
+
+app.post("/api/media/assets", async (request, response) => {
+  const userId = requireUser(request, response);
+  if (!userId) return;
+  const { CLOUDINARY_CLOUD_NAME: cloudName, CLOUDINARY_API_KEY: apiKey, CLOUDINARY_API_SECRET: apiSecret } = process.env;
+  if (!cloudName || !apiKey || !apiSecret) return response.status(503).json({ error: "Media uploads are not configured." });
+  const { publicId, resourceType, investigationId } = request.body ?? {};
+  if (typeof publicId !== "string" || publicId.length > 512 || !["image", "video", "raw"].includes(resourceType)) {
+    return response.status(400).json({ error: "Invalid Cloudinary asset details." });
+  }
+  const investigation = typeof investigationId === "string" ? investigations.get(investigationId) : undefined;
+  if (investigationId && (!investigation || investigation.ownerUserId !== userId)) {
+    return response.status(403).json({ error: "The media can only be attached to an investigation you own." });
+  }
+  const folder = `proofpulse/${userId}/`;
+  cloudinary.config({ cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret, secure: true });
+  let resource: Awaited<ReturnType<typeof cloudinary.api.resource>>;
+  try {
+    resource = await cloudinary.api.resource(publicId, { resource_type: resourceType });
+  } catch (error) {
+    console.error("Could not verify Cloudinary asset", error instanceof Error ? error.message : "Unknown error");
+    return response.status(400).json({ error: "Cloudinary could not verify that upload. Check the returned asset ID and resource type." });
+  }
+  if (resource.public_id !== publicId || typeof resource.bytes !== "number" || typeof resource.secure_url !== "string") {
+    return response.status(400).json({ error: "Cloudinary did not return a valid uploaded asset." });
+  }
+  const assetFolder = typeof resource.asset_folder === "string" ? resource.asset_folder : "";
+  if (assetFolder !== folder.slice(0, -1) && !publicId.startsWith(folder)) {
+    return response.status(403).json({ error: "The uploaded asset is outside your account folder." });
+  }
+  const format = String(resource.format ?? "").toLowerCase();
+  const mimeType = resourceType === "image" ? `image/${format === "jpg" ? "jpeg" : format}`
+    : resourceType === "video" ? `video/${format}`
+      : ({ pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", txt: "text/plain", csv: "text/csv" } as Record<string, string>)[format] ?? "application/octet-stream";
+  const asset = {
+    id: randomUUID(),
+    publicId,
+    secureUrl: resource.secure_url,
+    mimeType,
+    sizeBytes: resource.bytes,
+    ...(typeof resource.etag === "string" ? { checksum: resource.etag } : {}),
+    ...(investigation ? { relationType: "investigation", relationId: investigation.id } : {}),
+    createdAt: new Date().toISOString(),
+    ownerUserId: userId,
+  };
+  try {
+    const added = await addMediaAsset(asset);
+    if (!added) return response.status(409).json({ error: "That Cloudinary asset is already registered." });
+    return response.status(201).json({ asset });
+  } catch (error) {
+    console.error("Could not persist Cloudinary asset", error instanceof Error ? error.message : "Unknown error");
+    return response.status(503).json({ error: "The upload succeeded, but its details could not be saved." });
+  }
 });
 
 async function startServer() {

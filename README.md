@@ -2,7 +2,7 @@
 
 Evidence should travel as fast as misinformation.
 
-PROOFPULSE is an evidence investigation platform. The repository contains a Next.js web app, an Express API, shared validation contracts, and an adapter boundary for Irys provenance records.
+PROOFPULSE is an evidence investigation platform. The repository contains a Next.js web app, an Express API, shared validation contracts, Cloudinary media uploads, and verifiable report snapshots.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ Prerequisites: Node.js 20+ and npm. Install each workspace package once:
 npm install --prefix apps/web
 npm install --prefix apps/api
 npm install --prefix packages/shared
-npm install --prefix packages/irys
+npm install --prefix packages/snapshots
 ```
 
 Copy `.env.example` to `.env` in the repository root and add your Gemini API key as `GEMINI_API_KEY`. Keep the key private. Run the app and API in separate terminals from the repository root:
@@ -32,14 +32,14 @@ With `DATABASE_URL` configured, the API stores investigations, contributions, an
 
 Google lists Gemini 3.8 Flash text generation as free of charge on the Free Tier, subject to model access limits, and says Free Tier content may be used to improve its products. The landing page discloses this; don't submit private or confidential material through the free tier.
 
-Community-submitted sources are visibly marked pending review. Snapshot versions are currently stored in PostgreSQL or the local JSON fallback; Irys publishing awaits a wallet signing setup. An integrity-checked record shows what was stored, not whether a claim is true.
+Community-submitted sources are visibly marked pending review. Supabase stores investigation records and versioned report snapshots; Cloudinary stores uploaded media. Snapshot hashes show whether stored report bytes changed, not whether a claim is true.
 
 ## Layout
 
 - `apps/web` — Next.js public interface
 - `apps/api` — Express API, file store, and Gemini provider
 - `packages/shared` — shared schemas and types
-- `packages/irys` — snapshot persistence adapter boundary
+- `packages/snapshots` — canonical snapshot serialization and integrity hashing
 - `docs` — architecture and provider notes
 
 ## External services
