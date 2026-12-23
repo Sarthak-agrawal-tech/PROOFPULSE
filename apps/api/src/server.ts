@@ -12,7 +12,7 @@ const app = express();
 const port = Number(process.env.API_PORT ?? 4000);
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? "http://localhost:3000" }));
 app.use(express.json({ limit: "1mb" }));
-const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY && process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY && process.env.CLERK_PUBLISHABLE_KEY);
 if (clerkConfigured) app.use(clerkMiddleware());
 function requireUser(request: express.Request, response: express.Response): string | null {
   if (!clerkConfigured) return "local-development";

@@ -15,3 +15,5 @@ Copy `.env.example` to `.env` and fill in the values from the provider dashboard
 - Neon: `DATABASE_URL` (the Prisma integration is a later implementation step)
 
 Never commit `.env` or paste secret keys into chat. The current JSON file store is still used for app records until the Neon/Prisma migration is implemented.
+
+For the monorepo, use the same Clerk publishable key in both variables: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY for Next.js and CLERK_PUBLISHABLE_KEY for Express. The secret key is server-only.
