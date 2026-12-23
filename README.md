@@ -1,0 +1,47 @@
+# PROOFPULSE
+
+Evidence should travel as fast as misinformation.
+
+PROOFPULSE is an evidence investigation platform. The repository contains a Next.js web app, an Express API, shared validation contracts, and an adapter boundary for Irys provenance records.
+
+## Run locally
+
+Prerequisites: Node.js 20+ and npm. Install each workspace package once:
+
+```sh
+npm install --prefix apps/web
+npm install --prefix apps/api
+npm install --prefix packages/shared
+npm install --prefix packages/irys
+```
+
+Copy `.env.example` to `.env` in the repository root and add your Gemini API key as `GEMINI_API_KEY`. Keep the key private. Run the app and API in separate terminals from the repository root:
+
+```sh
+npm run dev:web
+npm run dev:api
+```
+
+The landing page is at `http://localhost:3000`; the API health endpoint is `http://localhost:4000/health`. Submitting a claim opens its report. Gemini creates a neutral summary and atomic claims; the report stays marked as needing research until source retrieval is connected. The public report accepts source contributions with a relevance note and duplicate URL check. Each stays pending review.
+
+## Current persistence
+
+The API saves investigations and contributions to `apps/api/data/investigations.json`, which is git-ignored. Records survive local API restarts. This file store is a development step before the planned PostgreSQL/Prisma database; it is not suitable for multiple API instances.
+
+## Privacy and integrity
+
+Google lists Gemini 3.8 Flash text generation as free of charge on the Free Tier, subject to model access limits, and says Free Tier content may be used to improve its products. The landing page discloses this; don't submit private or confidential material through the free tier.
+
+Community-submitted sources are visibly marked pending review. Irys is reserved for versioned snapshot storage. Its storage API is separate from AI inference. An integrity-checked Irys record shows what was stored, not whether a claim is true.
+
+## Layout
+
+- `apps/web` — Next.js public interface
+- `apps/api` — Express API, file store, and Gemini provider
+- `packages/shared` — shared schemas and types
+- `packages/irys` — snapshot persistence adapter boundary
+- `docs` — architecture and provider notes
+
+## External services
+
+The project blueprint selects Clerk for authentication and Cloudinary for uploaded media. See [external-services.md](./docs/external-services.md) for provider documentation, local environment variable names, and the planned Neon/PostgreSQL + Prisma database boundary. Clerk and Cloudinary credentials belong in the ignored root .env file.
