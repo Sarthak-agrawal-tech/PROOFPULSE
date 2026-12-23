@@ -22,6 +22,21 @@ const statusCopy: Record<string, string> = {
 };
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
+function ShareInvestigation({ claim }: { claim: string }) {
+  const [message, setMessage] = useState("");
+  async function share() {
+    const url = window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: "PROOFPULSE investigation", text: claim, url });
+      else { await navigator.clipboard.writeText(url); setMessage("Link copied."); }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setMessage("Could not share this link. Copy the page URL from your browser.");
+    }
+  }
+  return <div className="share-row"><button type="button" onClick={() => void share()}>Share investigation</button><span role="status">{message}</span></div>;
+}
+
 function ContributionForm({ id, onAdded }: { id: string; onAdded: (item: Contribution) => void }) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -152,6 +167,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
     <p className="eyebrow">INVESTIGATION / {id.slice(0, 8).toUpperCase()}</p><h1 className="report-title">Claim investigation</h1>
     {error ? <p className="intro">{error}</p> : item ? <>
       <div className="claim-card"><span className="label">CLAIM SUBMITTED</span><p>{item.claim}</p></div>
+      <ShareInvestigation claim={item.claim} />
       <div className="queue-card"><span className="queue-dot"/><div><strong>{statusCopy[item.status] ?? item.status}</strong><p>{item.status === "needs_research" ? "Claim decomposition is saved. Configure TAVILY_API_KEY and check the API logs; no factual verdict has been made." : item.status === "needs_configuration" ? "Add GEMINI_API_KEY to the local API environment and restart the API." : item.status === "research_complete" ? "These are automated search leads. They have not been checked for reliability and are not a verdict." : item.status === "failed" ? "Check the API logs and Gemini access, then retry." : item.status === "interrupted" ? "The claim is saved. Submit it again to retry analysis." : "This page updates as analysis and research finish."}</p></div></div>
       {item.analysis && <>
         <div className="claim-card"><span className="label">NEUTRAL SUMMARY</span><p>{item.analysis.summary}</p></div>
