@@ -182,6 +182,14 @@ export async function addContribution(item: Investigation, contribution: Omit<Ev
   try { await saveStore(); } catch (error) { item.contributions.pop(); throw error; }
   return true;
 }
+export async function reviewContribution(item: Investigation, contributionId: string, reviewStatus: Extract<EvidenceContribution["reviewStatus"], "approved" | "rejected" | "pending_review">) {
+  const contribution = item.contributions.find((entry) => entry.id === contributionId);
+  if (!contribution) return false;
+  const previousStatus = contribution.reviewStatus;
+  contribution.reviewStatus = reviewStatus;
+  try { await saveStore(); } catch (error) { contribution.reviewStatus = previousStatus; throw error; }
+  return true;
+}
 export async function addMediaAsset(asset: MediaAsset) {
   if ([...mediaAssets.values()].some((existing) => existing.publicId === asset.publicId)) return false;
   mediaAssets.set(asset.id, asset);

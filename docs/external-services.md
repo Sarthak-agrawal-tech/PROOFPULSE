@@ -2,7 +2,7 @@
 
 The project blueprint selects these providers:
 
-- [Clerk](https://clerk.com/docs) for sign-in and session identity. The web app uses `@clerk/nextjs`; the API will verify bearer tokens with `@clerk/express` before authenticated writes. Keep the Clerk secret key server-side.
+- [Clerk Core 3](https://clerk.com/docs/guides/development/upgrading/upgrade-guides/core-3) for sign-in and session identity. The web app uses `@clerk/nextjs` 7 with `clerkMiddleware()` and Core 3's `Show` component; the API uses `@clerk/express` middleware plus `getAuth()` for authenticated writes. The SDK versions require Node.js 20.9+ and Next.js 15.2.8+; keep the Clerk secret key server-side.
 - [UploadThing Express adapter](https://docs.uploadthing.com/backend-adapters/express) for authenticated image, video, PDF, and document uploads. `UPLOADTHING_TOKEN` stays server-side. The Express FileRoute enforces file types and size limits, checks the Clerk user owns the investigation, and stores UploadThing's file key, CDN URL, MIME type, size, and owner in PostgreSQL.
 - [Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres) for hosted PostgreSQL and [Prisma](https://www.prisma.io/docs/orm/v7/quickstart/postgresql) for schema and migrations. The API uses the Supabase session pooler URL in `DATABASE_URL`; `DIRECT_URL` is optional for a direct migration connection. Structured application records and versioned snapshots belong in PostgreSQL.
 - [Tavily Search API](https://tavilyai.mintlify.app/documentation/api-reference/endpoint/search) for candidate source discovery. Search results are displayed as unreviewed leads and are not factual conclusions. Keep `TAVILY_API_KEY` server-side.

@@ -4,7 +4,7 @@ import express from "express";
 import { clerkMiddleware, getAuth } from "@clerk/express";
 import { createRouteHandler } from "uploadthing/express";
 import { contributionSchema, submitClaimSchema } from "../../../packages/shared/src/index.js";
-import { addAnalyticsEvent, addContribution, analyticsEvents, createInvestigation, initializePersistence, investigations, mediaAssets, saveStore, type Investigation } from "./persistence.js";
+import { addAnalyticsEvent, addContribution, analyticsEvents, createInvestigation, initializePersistence, investigations, mediaAssets, reviewContribution, saveStore, type Investigation } from "./persistence.js";
 import { analyzeClaim } from "./gemini.js";
 import { researchClaims } from "./research.js";
 import { createSnapshot, verifySnapshot } from "../../../packages/snapshots/src/index.js";
@@ -74,8 +74,11 @@ app.get("/api/investigations/:id", (request, response) => {
   if (!investigation) return response.status(404).json({ error: "Investigation not found." });
   const relatedMedia = [...mediaAssets.values()].filter((asset) => asset.relationType === "investigation" && asset.relationId === investigation.id);
   const events = [...analyticsEvents.values()].filter((event) => event.investigationId === investigation.id);
+  const { ownerUserId, ...publicInvestigation } = investigation;
+  const viewerId = clerkConfigured ? getAuth(request).userId : "local-development";
   return response.json({
-    ...investigation,
+    ...publicInvestigation,
+    canReviewContributions: ownerUserId === viewerId,
     mediaAssets: relatedMedia,
     analytics: {
       views: events.filter((event) => event.eventType === "view").length,
@@ -171,6 +174,27 @@ app.post("/api/investigations/:id/contributions", async (request, response) => {
   } catch (error) {
     console.error("Could not persist source contribution", error instanceof Error ? error.message : "Unknown error");
     return response.status(503).json({ error: "Source storage is temporarily unavailable." });
+  }
+});
+
+app.patch("/api/investigations/:id/contributions/:contributionId/review", async (request, response) => {
+  const userId = requireUser(request, response);
+  if (!userId) return;
+  const investigation = investigations.get(request.params.id);
+  if (!investigation) return response.status(404).json({ error: "Investigation not found." });
+  if (investigation.ownerUserId !== userId) return response.status(403).json({ error: "Only the investigation owner can review contributions." });
+  const reviewStatus = request.body?.reviewStatus;
+  if (reviewStatus !== "pending_review" && reviewStatus !== "approved" && reviewStatus !== "rejected") {
+    return response.status(400).json({ error: "Choose approved, rejected, or pending review." });
+  }
+  try {
+    const updated = await reviewContribution(investigation, request.params.contributionId, reviewStatus);
+    if (!updated) return response.status(404).json({ error: "Contribution not found." });
+    const contribution = investigation.contributions.find((entry) => entry.id === request.params.contributionId);
+    return response.json({ contribution });
+  } catch (error) {
+    console.error("Could not review source contribution", error instanceof Error ? error.message : "Unknown error");
+    return response.status(503).json({ error: "Contribution review is temporarily unavailable." });
   }
 });
 

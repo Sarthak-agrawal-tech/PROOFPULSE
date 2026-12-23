@@ -5,13 +5,13 @@ import { AuthControls, SignInPrompt } from "../../../components/auth-controls";
 import { useUploadThing } from "../../../lib/uploadthing";
 import { Button } from "@/components/ui/button";
 
-type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: string };
+type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: "pending_review" | "approved" | "rejected" };
 type ResearchSource = { title: string; url: string; snippet: string; score: number; atomicClaim: string };
 type Analysis = { summary: string; atomicClaims: Array<{ text: string; type: string; rationale: string }>; limitations: string[]; researchSources?: ResearchSource[] };
 type Snapshot = { investigationId: string; version: number; createdAt: string; contentSha256: string };
 type MediaAsset = { id: string; publicId: string; secureUrl: string; mimeType: string; sizeBytes: number; createdAt: string };
 type Analytics = { views: number; shares: number; contributions: number };
-type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[]; mediaAssets: MediaAsset[]; analytics?: Analytics };
+type Investigation = { id: string; claim: string; status: string; createdAt: string; canReviewContributions: boolean; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[]; mediaAssets: MediaAsset[]; analytics?: Analytics };
 
 const statusCopy: Record<string, string> = {
   queued: "Queued for claim analysis",
@@ -91,6 +91,36 @@ function ContributionForm({ id, onAdded }: { id: string; onAdded: (item: Contrib
   </form>;
 }
 
+function ContributionReview({ id, contribution, canReview, onReviewed }: { id: string; contribution: Contribution; canReview: boolean; onReviewed: (reviewStatus: Contribution["reviewStatus"]) => void }) {
+  const { getToken } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function updateReview(reviewStatus: Contribution["reviewStatus"]) {
+    setBusy(true); setMessage("");
+    try {
+      const token = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? await getToken() : null;
+      const response = await fetch(`${apiUrl}/api/investigations/${id}/contributions/${contribution.id}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ reviewStatus }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not update this review.");
+      onReviewed(result.contribution.reviewStatus); setMessage("Review status saved.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not update this review."); }
+    finally { setBusy(false); }
+  }
+  return <div className="review-controls">
+    <span className={`review-status review-status-${contribution.reviewStatus}`}>{contribution.reviewStatus === "pending_review" ? "Pending review" : contribution.reviewStatus === "approved" ? "Approved by investigation owner" : "Rejected by investigation owner"}</span>
+    {canReview && <div className="review-actions">
+      {contribution.reviewStatus !== "approved" && <Button size="sm" type="button" disabled={busy} onClick={() => void updateReview("approved")}>Approve</Button>}
+      {contribution.reviewStatus !== "rejected" && <Button size="sm" variant="outline" type="button" disabled={busy} onClick={() => void updateReview("rejected")}>Reject</Button>}
+      {contribution.reviewStatus !== "pending_review" && <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => void updateReview("pending_review")}>Return to review</Button>}
+    </div>}
+    {message && <span role="status">{message}</span>}
+  </div>;
+}
+
 function SnapshotPanel({ item, onCreated }: { item: Investigation; onCreated: (snapshot: Snapshot) => void }) {
   const { getToken } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -162,6 +192,7 @@ function MediaUploader({ item, onUploaded }: { item: Investigation; onUploaded: 
 }
 
 export default function InvestigationPage({ params }: { params: Promise<{ id: string }> }) {
+  const { getToken } = useAuth();
   const [id, setId] = useState("");
   const [item, setItem] = useState<Investigation | null>(null);
   const [error, setError] = useState("");
@@ -182,7 +213,11 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
     if (!id) return; let active = true; let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const response = await fetch(`${apiUrl}/api/investigations/${id}`);
+        let token: string | null = null;
+        if (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+          try { token = await getToken(); } catch { /* Public reports still load if Clerk is temporarily offline. */ }
+        }
+        const response = await fetch(`${apiUrl}/api/investigations/${id}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
         if (!active) return;
@@ -191,7 +226,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
       } catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Could not load this investigation."); }
     };
     void poll(); return () => { active = false; clearTimeout(timer); };
-  }, [id]);
+  }, [id, getToken]);
 
   return <main className="shell"><header className="topbar"><a className="brand" href="/">PROOF<span>PULSE</span></a><AuthControls /></header><section className="report">
     <p className="eyebrow">INVESTIGATION / {id.slice(0, 8).toUpperCase()}</p><h1 className="report-title">Claim investigation</h1>
@@ -215,7 +250,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
       </>}
       <SnapshotPanel item={item} onCreated={snapshot => setItem(current => current ? { ...current, snapshots: [...current.snapshots, snapshot] } : current)} />
       <section className="community-section"><p className="eyebrow">MEDIA EVIDENCE</p><h2 className="section-title">Images, video, and documents</h2><p className="community-copy">Upload supporting files. Their UploadThing URL, size, type, and owner are recorded with this investigation.</p><MediaUploader item={item} onUploaded={asset => setItem(current => current ? { ...current, mediaAssets: [...current.mediaAssets, asset] } : current)} /></section>
-      <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution], analytics: { views: current.analytics?.views ?? 0, shares: current.analytics?.shares ?? 0, contributions: current.contributions.length + 1 } } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section>
+      <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Investigation owners can approve or reject submissions. Approval records the review decision; it does not automatically change the analysis.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution], analytics: { views: current.analytics?.views ?? 0, shares: current.analytics?.shares ?? 0, contributions: current.contributions.length + 1 } } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>{contribution.reviewStatus.replaceAll("_", " ")}</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p><ContributionReview id={item.id} contribution={contribution} canReview={item.canReviewContributions} onReviewed={reviewStatus => setItem(current => current ? { ...current, contributions: current.contributions.map(entry => entry.id === contribution.id ? { ...entry, reviewStatus } : entry) } : current)} /></article>)}</div>}</section>
     </> : <p className="intro">Loading investigation…</p>}
   </section></main>;
 }

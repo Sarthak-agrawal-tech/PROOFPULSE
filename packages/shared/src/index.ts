@@ -17,4 +17,4 @@ export const contributionSchema = z.object({
   classification: z.enum(evidenceClassifications),
 });
 export type ContributionInput = z.infer<typeof contributionSchema>;
-export type EvidenceContribution = ContributionInput & { id: string; createdAt: string; reviewStatus: "pending_review"; submitterUserId: string };
+export type EvidenceContribution = ContributionInput & { id: string; createdAt: string; reviewStatus: "pending_review" | "approved" | "rejected"; submitterUserId: string };
