@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { ClaimAnalysis, EvidenceContribution } from "../../../packages/shared/src/index.js";
 import { prisma } from "./database.js";
 
-export type Status = "queued" | "analyzing" | "needs_configuration" | "needs_research" | "failed" | "interrupted";
+export type Status = "queued" | "analyzing" | "needs_configuration" | "needs_research" | "research_complete" | "failed" | "interrupted";
 export type Investigation = { id: string; claim: string; status: Status; createdAt: string; ownerUserId: string; analysis?: ClaimAnalysis; contributions: EvidenceContribution[] };
 const storePath = fileURLToPath(new URL("../data/investigations.json", import.meta.url));
 mkdirSync(dirname(storePath), { recursive: true });

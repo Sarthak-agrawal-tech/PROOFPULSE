@@ -2,29 +2,94 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { AuthControls, SignInPrompt } from "../../../components/auth-controls";
+
 type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: string };
-type Analysis = { summary: string; atomicClaims: Array<{ text: string; type: string; rationale: string }>; limitations: string[] };
+type ResearchSource = { title: string; url: string; snippet: string; score: number; atomicClaim: string };
+type Analysis = { summary: string; atomicClaims: Array<{ text: string; type: string; rationale: string }>; limitations: string[]; researchSources?: ResearchSource[] };
 type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[] };
-const statusCopy: Record<string, string> = { queued: "Queued for claim analysis", analyzing: "Breaking the claim into checkable statements", needs_configuration: "Gemini is not configured yet", needs_research: "Claim structure ready; source research still needed", failed: "Claim analysis could not be completed", interrupted: "Analysis stopped when the API restarted" };
+
+const statusCopy: Record<string, string> = {
+  queued: "Queued for claim analysis",
+  analyzing: "Breaking the claim into checkable statements and finding sources",
+  needs_configuration: "Gemini is not configured yet",
+  needs_research: "Claim structure ready; source research is unavailable",
+  research_complete: "Research leads found; review the sources",
+  failed: "Claim analysis could not be completed",
+  interrupted: "Analysis stopped when the API restarted",
+};
+const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+
 function ContributionForm({ id, onAdded }: { id: string; onAdded: (item: Contribution) => void }) {
-  const [url, setUrl] = useState(""); const [title, setTitle] = useState(""); const [rationale, setRationale] = useState(""); const [classification, setClassification] = useState("contextual"); const [busy, setBusy] = useState(false); const [message, setMessage] = useState("");
-  const { getToken, isSignedIn } = useAuth(); const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [rationale, setRationale] = useState("");
+  const [classification, setClassification] = useState("contextual");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const { getToken, isSignedIn } = useAuth();
+  const clerkEnabled = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage("");
-    try { if (clerkEnabled && !isSignedIn) throw new Error("Sign in before contributing a source."); const token = clerkEnabled ? await getToken() : null; const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/api/investigations/${id}/contributions`, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ url, title, rationale, classification }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "Could not add source."); onAdded(data.contribution); setUrl(""); setTitle(""); setRationale(""); setMessage("Source submitted for review."); }
-    catch (error) { setMessage(error instanceof Error ? error.message : "Could not add source."); }
+    try {
+      if (clerkEnabled && !isSignedIn) throw new Error("Sign in before contributing a source.");
+      const token = clerkEnabled ? await getToken() : null;
+      const response = await fetch(`${apiUrl}/api/investigations/${id}/contributions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ url, title, rationale, classification }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Could not add source.");
+      onAdded(data.contribution); setUrl(""); setTitle(""); setRationale(""); setMessage("Source submitted for review.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not add source."); }
     finally { setBusy(false); }
   }
-  return <form className="contribution-form" onSubmit={submit}><label>Source URL<input type="url" required maxLength={2048} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://…" /></label><label>Source title <span>(optional)</span><input maxLength={200} value={title} onChange={event => setTitle(event.target.value)} placeholder="Article or document title" /></label><label>How is it relevant?<textarea required minLength={8} maxLength={2000} rows={3} value={rationale} onChange={event => setRationale(event.target.value)} placeholder="Explain what this source may support, contradict, or add…" /></label><label>Initial classification<select value={classification} onChange={event => setClassification(event.target.value)}><option value="supporting">Potentially supporting</option><option value="contradicting">Potentially contradicting</option><option value="contextual">Context</option><option value="inconclusive">Unclear</option></select></label><div className="contribution-foot"><span role="status">{message || "Submissions are public and pending review."}</span><button disabled={busy}>{busy ? "Submitting…" : "Submit source"}</button></div></form>;
+
+  return <form className="contribution-form" onSubmit={submit}>
+    <label>Source URL<input type="url" required maxLength={2048} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://…" /></label>
+    <label>Source title <span>(optional)</span><input maxLength={200} value={title} onChange={event => setTitle(event.target.value)} placeholder="Article or document title" /></label>
+    <label>How is it relevant?<textarea required minLength={8} maxLength={2000} rows={3} value={rationale} onChange={event => setRationale(event.target.value)} placeholder="Explain what this source may support, contradict, or add…" /></label>
+    <label>Initial classification<select value={classification} onChange={event => setClassification(event.target.value)}><option value="supporting">Potentially supporting</option><option value="contradicting">Potentially contradicting</option><option value="contextual">Context</option><option value="inconclusive">Unclear</option></select></label>
+    <div className="contribution-foot"><span role="status">{message || "Submissions are public and pending review."}</span><button disabled={busy}>{busy ? "Submitting…" : "Submit source"}</button></div>
+  </form>;
 }
+
 export default function InvestigationPage({ params }: { params: Promise<{ id: string }> }) {
-  const [id, setId] = useState(""); const [item, setItem] = useState<Investigation | null>(null); const [error, setError] = useState("");
+  const [id, setId] = useState("");
+  const [item, setItem] = useState<Investigation | null>(null);
+  const [error, setError] = useState("");
   useEffect(() => { let active = true; params.then(({ id: value }) => { if (active) setId(value); }); return () => { active = false; }; }, [params]);
   useEffect(() => {
     if (!id) return; let active = true; let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => { try { const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/api/investigations/${id}`); const data = await response.json(); if (!response.ok) throw new Error(data.error); if (!active) return; setItem(data); if (data.status === "queued" || data.status === "analyzing") timer = setTimeout(poll, 1200); } catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Could not load this investigation."); } };
+    const poll = async () => {
+      try {
+        const response = await fetch(`${apiUrl}/api/investigations/${id}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        if (!active) return;
+        setItem(data);
+        if (data.status === "queued" || data.status === "analyzing") timer = setTimeout(poll, 1200);
+      } catch (reason) { if (active) setError(reason instanceof Error ? reason.message : "Could not load this investigation."); }
+    };
     void poll(); return () => { active = false; clearTimeout(timer); };
   }, [id]);
-  return <main className="shell"><header className="topbar"><a className="brand" href="/">PROOF<span>PULSE</span></a><AuthControls /></header><section className="report"><p className="eyebrow">INVESTIGATION / {id.slice(0, 8).toUpperCase()}</p><h1 className="report-title">Claim investigation</h1>{error ? <p className="intro">{error}</p> : item ? <><div className="claim-card"><span className="label">CLAIM SUBMITTED</span><p>{item.claim}</p></div><div className="queue-card"><span className="queue-dot"/><div><strong>{statusCopy[item.status] ?? item.status}</strong><p>{item.status === "needs_research" ? "Gemini only decomposed the claim. No sources were retrieved and no factual verdict has been made." : item.status === "needs_configuration" ? "Add GEMINI_API_KEY to the local API environment and restart the API." : item.status === "failed" ? "Check the API logs and Gemini access, then retry." : item.status === "interrupted" ? "The claim is saved. Submit it again to retry analysis." : "This page updates as the intake step finishes."}</p></div></div>{item.analysis && <><div className="claim-card"><span className="label">NEUTRAL SUMMARY</span><p>{item.analysis.summary}</p></div><h2 className="section-title">Checkable statements</h2><div className="atomic-list">{item.analysis.atomicClaims.map((claim, index) => <article className="atomic-card" key={`${index}-${claim.text}`}><div className="atomic-head"><span>CLAIM {String(index + 1).padStart(2, "0")}</span><span>{claim.type.replaceAll("_", " ")}</span></div><p>{claim.text}</p><small>{claim.rationale}</small></article>)}</div><p className="caveat"><strong>Research required.</strong> {item.analysis.limitations.join(" ")} No evidence or citations have been added yet.</p></>}<section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution] } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section></> : <p className="intro">Loading investigation…</p>}</section></main>;
-}
 
+  return <main className="shell"><header className="topbar"><a className="brand" href="/">PROOF<span>PULSE</span></a><AuthControls /></header><section className="report">
+    <p className="eyebrow">INVESTIGATION / {id.slice(0, 8).toUpperCase()}</p><h1 className="report-title">Claim investigation</h1>
+    {error ? <p className="intro">{error}</p> : item ? <>
+      <div className="claim-card"><span className="label">CLAIM SUBMITTED</span><p>{item.claim}</p></div>
+      <div className="queue-card"><span className="queue-dot"/><div><strong>{statusCopy[item.status] ?? item.status}</strong><p>{item.status === "needs_research" ? "Claim decomposition is saved. Configure TAVILY_API_KEY and check the API logs; no factual verdict has been made." : item.status === "needs_configuration" ? "Add GEMINI_API_KEY to the local API environment and restart the API." : item.status === "research_complete" ? "These are automated search leads. They have not been checked for reliability and are not a verdict." : item.status === "failed" ? "Check the API logs and Gemini access, then retry." : item.status === "interrupted" ? "The claim is saved. Submit it again to retry analysis." : "This page updates as analysis and research finish."}</p></div></div>
+      {item.analysis && <>
+        <div className="claim-card"><span className="label">NEUTRAL SUMMARY</span><p>{item.analysis.summary}</p></div>
+        <h2 className="section-title">Checkable statements</h2>
+        <div className="atomic-list">{item.analysis.atomicClaims.map((claim, index) => <article className="atomic-card" key={`${index}-${claim.text}`}><div className="atomic-head"><span>CLAIM {String(index + 1).padStart(2, "0")}</span><span>{claim.type.replaceAll("_", " ")}</span></div><p>{claim.text}</p><small>{claim.rationale}</small></article>)}</div>
+        {item.analysis.researchSources && item.analysis.researchSources.length > 0 ? <>
+          <h2 className="section-title">Research leads</h2><p className="community-copy">Search results are leads only. Check the original source and its context before relying on it.</p>
+          <div className="research-list">{item.analysis.researchSources.map((source) => <article className="contribution-card research-card" key={source.url}><div className="contribution-head"><span>LEAD FOR: {source.atomicClaim}</span><span>Unreviewed</span></div><h3>{source.title}</h3><a href={source.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{source.snippet}</p></article>)}</div>
+        </> : item.status === "research_complete" ? <p className="caveat"><strong>No search leads found.</strong> Tavily returned no matching results for these statements. {item.analysis.limitations.join(" ")}</p> : <p className="caveat"><strong>Research required.</strong> {item.analysis.limitations.join(" ")} Candidate sources could not be retrieved.</p>}
+      </>}
+      <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution] } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section>
+    </> : <p className="intro">Loading investigation…</p>}
+  </section></main>;
+}

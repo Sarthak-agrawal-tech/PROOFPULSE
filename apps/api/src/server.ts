@@ -6,6 +6,7 @@ import { v2 as cloudinary } from "cloudinary";
 import { contributionSchema, submitClaimSchema } from "../../../packages/shared/src/index.js";
 import { addContribution, createInvestigation, initializePersistence, investigations, saveStore, type Investigation } from "./persistence.js";
 import { analyzeClaim } from "./gemini.js";
+import { researchClaims } from "./research.js";
 
 const app = express();
 const port = Number(process.env.API_PORT ?? 4000);
@@ -31,7 +32,17 @@ async function processClaim(investigation: Investigation) {
   }
   investigation.status = "analyzing";
   await saveStore();
-  try { investigation.analysis = await analyzeClaim(investigation.claim); investigation.status = "needs_research"; }
+  try {
+    investigation.analysis = await analyzeClaim(investigation.claim);
+    try {
+      investigation.analysis.researchSources = await researchClaims(investigation.analysis.atomicClaims.map((claim) => claim.text));
+      investigation.status = "research_complete";
+    } catch (error) {
+      console.error("Tavily source research unavailable", error instanceof Error ? error.message : "Unknown error");
+      investigation.analysis.researchSources = [];
+      investigation.status = "needs_research";
+    }
+  }
   catch (error) { console.error("Gemini claim analysis failed", error instanceof Error ? error.message : "Unknown error"); investigation.status = "failed"; }
   await saveStore();
 }
