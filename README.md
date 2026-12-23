@@ -2,7 +2,7 @@
 
 Evidence should travel as fast as misinformation.
 
-PROOFPULSE is an evidence investigation platform. The repository contains a Next.js web app, an Express API, shared validation contracts, Cloudinary media uploads, and verifiable report snapshots.
+PROOFPULSE is an evidence investigation platform. The repository contains a Next.js web app, an Express API, shared validation contracts, UploadThing media uploads, and verifiable report snapshots.
 
 ## Run locally
 
@@ -32,7 +32,7 @@ With `DATABASE_URL` configured, the API stores investigations, contributions, an
 
 Google lists Gemini 3.8 Flash text generation as free of charge on the Free Tier, subject to model access limits, and says Free Tier content may be used to improve its products. The landing page discloses this; don't submit private or confidential material through the free tier.
 
-Community-submitted sources are visibly marked pending review. Supabase stores investigation records and versioned report snapshots; Cloudinary stores uploaded media. Snapshot hashes show whether stored report bytes changed, not whether a claim is true.
+Community-submitted sources are visibly marked pending review. Supabase stores investigation records and versioned report snapshots; UploadThing stores uploaded media. Snapshot hashes show whether stored report bytes changed, not whether a claim is true.
 
 ## Layout
 
@@ -44,4 +44,4 @@ Community-submitted sources are visibly marked pending review. Supabase stores i
 
 ## External services
 
-The project blueprint selects Clerk for authentication and Cloudinary for uploaded media. See [external-services.md](./docs/external-services.md) for provider documentation, local environment variable names, and the Supabase PostgreSQL + Prisma database boundary. Clerk and Cloudinary credentials belong in the ignored root .env file.
+The project uses Clerk for authentication and UploadThing for uploaded media. See [external-services.md](./docs/external-services.md) for provider documentation, local environment variable names, and the Supabase PostgreSQL + Prisma database boundary. Provider secrets belong in the ignored root .env file.
