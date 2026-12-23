@@ -26,7 +26,7 @@ The landing page is at `http://localhost:3000`; the API health endpoint is `http
 
 ## Current persistence
 
-The API saves investigations and contributions to `apps/api/data/investigations.json`, which is git-ignored. Records survive local API restarts. This file store is a development step before the planned PostgreSQL/Prisma database; it is not suitable for multiple API instances.
+With `DATABASE_URL` configured, the API stores investigations, contributions, and Clerk-linked users in PostgreSQL through Prisma. Without a database URL, it falls back to `apps/api/data/investigations.json` (git-ignored) for local development. The initial schema and migration are in `apps/api/prisma`; use `npm run db:migrate --prefix apps/api` to create tables in a configured development database.
 
 ## Privacy and integrity
 

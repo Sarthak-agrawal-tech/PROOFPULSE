@@ -1,0 +1,66 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  // Clerk's stable user ID is the application's identity key.
+  id             String            @id
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  investigations Investigation[]
+  contributions  EvidenceContribution[]
+  mediaAssets    MediaAsset[]
+}
+
+model Investigation {
+  id             String                 @id @default(uuid())
+  claim          String                 @db.Text
+  status         String                 @default("queued")
+  analysis       Json?
+  createdAt      DateTime               @default(now())
+  ownerUserId    String
+  owner          User                   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  contributions  EvidenceContribution[]
+
+  @@index([ownerUserId, createdAt])
+  @@index([status, createdAt])
+}
+
+model EvidenceContribution {
+  id             String        @id @default(uuid())
+  url            String        @db.VarChar(2048)
+  title          String?       @db.VarChar(200)
+  rationale      String        @db.Text
+  classification String        @db.VarChar(32)
+  reviewStatus   String        @default("pending_review") @db.VarChar(32)
+  createdAt      DateTime      @default(now())
+  investigationId String
+  investigation  Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  submitterUserId String
+  submitter       User          @relation(fields: [submitterUserId], references: [id], onDelete: Restrict)
+
+  @@unique([investigationId, url])
+  @@index([submitterUserId, createdAt])
+}
+
+model MediaAsset {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @db.VarChar(512)
+  secureUrl   String   @db.Text
+  mimeType    String   @db.VarChar(128)
+  sizeBytes   Int
+  checksum    String?  @db.VarChar(128)
+  relationType String? @db.VarChar(64)
+  relationId  String?  @db.VarChar(128)
+  createdAt   DateTime @default(now())
+  ownerUserId String
+  owner       User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId, createdAt])
+  @@index([relationType, relationId])
+}
