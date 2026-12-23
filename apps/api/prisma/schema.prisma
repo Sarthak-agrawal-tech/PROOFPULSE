@@ -26,9 +26,24 @@ model Investigation {
   ownerUserId    String
   owner          User                   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   contributions  EvidenceContribution[]
+  snapshots      InvestigationSnapshot[]
 
   @@index([ownerUserId, createdAt])
   @@index([status, createdAt])
+}
+
+model InvestigationSnapshot {
+  id                 String        @id @default(uuid())
+  investigationId    String
+  investigation      Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  version            Int
+  contentSha256      String        @db.Char(64)
+  content            Json
+  irysTransactionId  String?       @unique @db.VarChar(128)
+  createdAt          DateTime      @default(now())
+
+  @@unique([investigationId, version])
+  @@index([contentSha256])
 }
 
 model EvidenceContribution {

@@ -22,7 +22,7 @@ npm run dev:web
 npm run dev:api
 ```
 
-The landing page is at `http://localhost:3000`; the API health endpoint is `http://localhost:4000/health`. Submitting a claim opens its report. Gemini creates a neutral summary and atomic claims; Tavily retrieves unreviewed research leads for each atomic claim when `TAVILY_API_KEY` is configured. The report never treats search results as a factual verdict. The public report accepts source contributions with a relevance note and duplicate URL check. Each stays pending review.
+The landing page is at `http://localhost:3000`; the API health endpoint is `http://localhost:4000/health`. Submitting a claim opens its report. Gemini creates a neutral summary and atomic claims; Tavily retrieves unreviewed research leads for each atomic claim when `TAVILY_API_KEY` is configured. The report never treats search results as a factual verdict. The investigation owner can create versioned report snapshots with SHA-256 integrity checks. The public report accepts source contributions with a relevance note and duplicate URL check. Each stays pending review.
 
 ## Current persistence
 
@@ -32,7 +32,7 @@ With `DATABASE_URL` configured, the API stores investigations, contributions, an
 
 Google lists Gemini 3.8 Flash text generation as free of charge on the Free Tier, subject to model access limits, and says Free Tier content may be used to improve its products. The landing page discloses this; don't submit private or confidential material through the free tier.
 
-Community-submitted sources are visibly marked pending review. Irys is reserved for versioned snapshot storage. Its storage API is separate from AI inference. An integrity-checked Irys record shows what was stored, not whether a claim is true.
+Community-submitted sources are visibly marked pending review. Snapshot versions are currently stored in PostgreSQL or the local JSON fallback; Irys publishing awaits a wallet signing setup. An integrity-checked record shows what was stored, not whether a claim is true.
 
 ## Layout
 

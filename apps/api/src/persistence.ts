@@ -3,10 +3,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaimAnalysis, EvidenceContribution } from "../../../packages/shared/src/index.js";
+import type { InvestigationSnapshot as SnapshotDocument } from "../../../packages/irys/src/index.js";
+import type { Prisma } from "./generated/prisma/client.js";
 import { prisma } from "./database.js";
 
 export type Status = "queued" | "analyzing" | "needs_configuration" | "needs_research" | "research_complete" | "failed" | "interrupted";
-export type Investigation = { id: string; claim: string; status: Status; createdAt: string; ownerUserId: string; analysis?: ClaimAnalysis; contributions: EvidenceContribution[] };
+export type Investigation = { id: string; claim: string; status: Status; createdAt: string; ownerUserId: string; analysis?: ClaimAnalysis; contributions: EvidenceContribution[]; snapshots: SnapshotDocument[] };
 const storePath = fileURLToPath(new URL("../data/investigations.json", import.meta.url));
 mkdirSync(dirname(storePath), { recursive: true });
 function readStore(): Investigation[] {
@@ -20,6 +22,7 @@ function readStore(): Investigation[] {
         ...item,
         ownerUserId,
         contributions: (item.contributions ?? []).map((contribution) => ({ ...contribution, submitterUserId: contribution.submitterUserId ?? ownerUserId })),
+        snapshots: item.snapshots ?? [],
       } as Investigation;
     }) : [];
   }
@@ -35,7 +38,7 @@ function saveJsonStore() {
 }
 export async function initializePersistence() {
   if (!prisma) return;
-  const records = await prisma.investigation.findMany({ include: { contributions: true }, orderBy: { createdAt: "asc" } });
+  const records = await prisma.investigation.findMany({ include: { contributions: true, snapshots: true }, orderBy: { createdAt: "asc" } });
   if (records.length > 0) {
     investigations.clear();
     for (const record of records) {
@@ -56,6 +59,7 @@ export async function initializePersistence() {
           reviewStatus: contribution.reviewStatus as EvidenceContribution["reviewStatus"],
           submitterUserId: contribution.submitterUserId,
         })),
+        snapshots: record.snapshots.map((snapshot) => snapshot.content as unknown as SnapshotDocument),
       });
     }
   } else if (investigations.size > 0) {
@@ -96,10 +100,25 @@ export async function saveStore() {
         update: contributionData,
       });
     }
+    for (const snapshot of item.snapshots) {
+      await prisma.investigationSnapshot.upsert({
+        where: { investigationId_version: { investigationId: item.id, version: snapshot.version } },
+        create: {
+          id: randomUUID(),
+          investigationId: item.id,
+          version: snapshot.version,
+          contentSha256: snapshot.contentSha256,
+          content: snapshot as unknown as Prisma.InputJsonValue,
+          createdAt: new Date(snapshot.createdAt),
+          irysTransactionId: null,
+        },
+        update: {},
+      });
+    }
   }
 }
 export async function createInvestigation(claim: string, ownerUserId: string): Promise<Investigation> {
-  const item: Investigation = { id: randomUUID(), claim, status: "queued", createdAt: new Date().toISOString(), ownerUserId, contributions: [] };
+  const item: Investigation = { id: randomUUID(), claim, status: "queued", createdAt: new Date().toISOString(), ownerUserId, contributions: [], snapshots: [] };
   investigations.set(item.id, item);
   try { await saveStore(); } catch (error) { investigations.delete(item.id); throw error; }
   return item;

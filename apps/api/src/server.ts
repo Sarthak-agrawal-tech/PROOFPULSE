@@ -7,6 +7,7 @@ import { contributionSchema, submitClaimSchema } from "../../../packages/shared/
 import { addContribution, createInvestigation, initializePersistence, investigations, saveStore, type Investigation } from "./persistence.js";
 import { analyzeClaim } from "./gemini.js";
 import { researchClaims } from "./research.js";
+import { createSnapshot, verifySnapshot } from "../../../packages/irys/src/index.js";
 
 const app = express();
 const port = Number(process.env.API_PORT ?? 4000);
@@ -66,6 +67,42 @@ app.get("/api/investigations/:id", (request, response) => {
   const investigation = investigations.get(request.params.id);
   if (!investigation) return response.status(404).json({ error: "Investigation not found." });
   return response.json(investigation);
+});
+
+app.post("/api/investigations/:id/snapshots", async (request, response) => {
+  const userId = requireUser(request, response);
+  if (!userId) return;
+  const investigation = investigations.get(request.params.id);
+  if (!investigation) return response.status(404).json({ error: "Investigation not found." });
+  if (investigation.ownerUserId !== userId) return response.status(403).json({ error: "Only the investigation owner can create a snapshot." });
+  const snapshot = createSnapshot({
+    investigationId: investigation.id,
+    version: investigation.snapshots.length + 1,
+    content: {
+      claim: investigation.claim,
+      ...(investigation.analysis ? { analysis: investigation.analysis } : {}),
+      researchSources: investigation.analysis?.researchSources ?? [],
+      contributions: investigation.contributions,
+    },
+  });
+  investigation.snapshots.push(snapshot);
+  try {
+    await saveStore();
+    return response.status(201).json({ snapshot, storedOnIrys: false });
+  } catch (error) {
+    investigation.snapshots.pop();
+    console.error("Could not persist investigation snapshot", error instanceof Error ? error.message : "Unknown error");
+    return response.status(503).json({ error: "Snapshot storage is temporarily unavailable." });
+  }
+});
+
+app.get("/api/investigations/:id/snapshots/:version/verify", (request, response) => {
+  const investigation = investigations.get(request.params.id);
+  if (!investigation) return response.status(404).json({ error: "Investigation not found." });
+  const version = Number(request.params.version);
+  const snapshot = investigation.snapshots.find((item) => item.version === version);
+  if (!snapshot) return response.status(404).json({ error: "Snapshot not found." });
+  return response.json({ version, contentSha256: snapshot.contentSha256, verified: verifySnapshot(snapshot) });
 });
 
 app.post("/api/investigations/:id/contributions", async (request, response) => {

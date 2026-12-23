@@ -6,7 +6,8 @@ import { AuthControls, SignInPrompt } from "../../../components/auth-controls";
 type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: string };
 type ResearchSource = { title: string; url: string; snippet: string; score: number; atomicClaim: string };
 type Analysis = { summary: string; atomicClaims: Array<{ text: string; type: string; rationale: string }>; limitations: string[]; researchSources?: ResearchSource[] };
-type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[] };
+type Snapshot = { investigationId: string; version: number; createdAt: string; contentSha256: string; previousRecordId?: string };
+type Investigation = { id: string; claim: string; status: string; createdAt: string; analysis?: Analysis; contributions: Contribution[]; snapshots: Snapshot[] };
 
 const statusCopy: Record<string, string> = {
   queued: "Queued for claim analysis",
@@ -55,6 +56,40 @@ function ContributionForm({ id, onAdded }: { id: string; onAdded: (item: Contrib
   </form>;
 }
 
+function SnapshotPanel({ item, onCreated }: { item: Investigation; onCreated: (snapshot: Snapshot) => void }) {
+  const { getToken } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function create() {
+    setBusy(true); setMessage("");
+    try {
+      const token = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? await getToken() : null;
+      const response = await fetch(`${apiUrl}/api/investigations/${item.id}/snapshots`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Could not create snapshot.");
+      onCreated(data.snapshot);
+      setMessage("Version saved with a SHA-256 integrity hash. Irys upload is not configured yet.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not create snapshot."); }
+    finally { setBusy(false); }
+  }
+  return <section className="community-section snapshot-section">
+    <p className="eyebrow">VERSION HISTORY</p><h2 className="section-title">Integrity snapshots</h2>
+    <p className="community-copy">Each version captures the current report, source leads, and submissions. Its hash detects changes; it does not verify whether a claim is true.</p>
+    <button onClick={create} disabled={busy}>{busy ? "Creating…" : "Create snapshot version"}</button>
+    {message && <p className="snapshot-message" role="status">{message}</p>}
+    {item.snapshots.length > 0 && <div className="snapshot-list">{[...item.snapshots].reverse().map(snapshot => <article className="contribution-card" key={snapshot.version}>
+      <div className="contribution-head"><span>VERSION {snapshot.version}</span><span>{new Date(snapshot.createdAt).toLocaleString()}</span></div>
+      <code>{snapshot.contentSha256}</code>
+      <a href={`${apiUrl}/api/investigations/${item.id}/snapshots/${snapshot.version}/verify`} target="_blank" rel="noreferrer">Verify hash ↗</a>
+      {snapshot.previousRecordId && <p>Previous Irys record: {snapshot.previousRecordId}</p>}
+    </article>)}</div>}
+  </section>;
+}
+
 export default function InvestigationPage({ params }: { params: Promise<{ id: string }> }) {
   const [id, setId] = useState("");
   const [item, setItem] = useState<Investigation | null>(null);
@@ -89,6 +124,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
           <div className="research-list">{item.analysis.researchSources.map((source) => <article className="contribution-card research-card" key={source.url}><div className="contribution-head"><span>LEAD FOR: {source.atomicClaim}</span><span>Unreviewed</span></div><h3>{source.title}</h3><a href={source.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{source.snippet}</p></article>)}</div>
         </> : item.status === "research_complete" ? <p className="caveat"><strong>No search leads found.</strong> Tavily returned no matching results for these statements. {item.analysis.limitations.join(" ")}</p> : <p className="caveat"><strong>Research required.</strong> {item.analysis.limitations.join(" ")} Candidate sources could not be retrieved.</p>}
       </>}
+      <SnapshotPanel item={item} onCreated={snapshot => setItem(current => current ? { ...current, snapshots: [...current.snapshots, snapshot] } : current)} />
       <section className="community-section"><div className="section-heading"><div><p className="eyebrow">COMMUNITY INPUT</p><h2 className="section-title">Contribute a source</h2></div><span>{item.contributions.length} submitted</span></div><p className="community-copy">Share a source and explain its relevance. Submissions are not automatically treated as verified evidence.</p><SignInPrompt /><ContributionForm id={item.id} onAdded={contribution => setItem(current => current ? { ...current, contributions: [...current.contributions, contribution] } : current)} />{item.contributions.length > 0 && <div className="contribution-list">{item.contributions.map(contribution => <article className="contribution-card" key={contribution.id}><div className="contribution-head"><span>{contribution.classification}</span><span>Pending review</span></div><h3>{contribution.title || contribution.url}</h3><a href={contribution.url} target="_blank" rel="noreferrer">Open source ↗</a><p>{contribution.rationale}</p></article>)}</div>}</section>
     </> : <p className="intro">Loading investigation…</p>}
   </section></main>;
