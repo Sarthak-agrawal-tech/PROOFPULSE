@@ -84,7 +84,10 @@ app.post("/api/investigations/:id/snapshots", async (request, response) => {
       claim: investigation.claim,
       ...(investigation.analysis ? { analysis: investigation.analysis } : {}),
       researchSources: investigation.analysis?.researchSources ?? [],
-      contributions: investigation.contributions,
+      contributions: investigation.contributions.map(({ submitterUserId: _submitterUserId, ...contribution }) => contribution),
+      mediaAssets: [...mediaAssets.values()]
+        .filter((asset) => asset.relationType === "investigation" && asset.relationId === investigation.id)
+        .map(({ ownerUserId: _ownerUserId, ...asset }) => asset),
     },
   });
   investigation.snapshots.push(snapshot);
@@ -96,6 +99,15 @@ app.post("/api/investigations/:id/snapshots", async (request, response) => {
     console.error("Could not persist investigation snapshot", error instanceof Error ? error.message : "Unknown error");
     return response.status(503).json({ error: "Snapshot storage is temporarily unavailable." });
   }
+});
+
+app.get("/api/investigations/:id/snapshots/:version", (request, response) => {
+  const investigation = investigations.get(request.params.id);
+  if (!investigation) return response.status(404).json({ error: "Investigation not found." });
+  const version = Number(request.params.version);
+  const snapshot = investigation.snapshots.find((item) => item.version === version);
+  if (!snapshot) return response.status(404).json({ error: "Snapshot not found." });
+  return response.json({ snapshot, verified: verifySnapshot(snapshot) });
 });
 
 app.get("/api/investigations/:id/snapshots/:version/verify", (request, response) => {

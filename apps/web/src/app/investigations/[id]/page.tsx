@@ -85,6 +85,7 @@ function SnapshotPanel({ item, onCreated }: { item: Investigation; onCreated: (s
     {item.snapshots.length > 0 && <div className="snapshot-list">{[...item.snapshots].reverse().map(snapshot => <article className="contribution-card" key={snapshot.version}>
       <div className="contribution-head"><span>VERSION {snapshot.version}</span><span>{new Date(snapshot.createdAt).toLocaleString()}</span></div>
       <code>{snapshot.contentSha256}</code>
+      <a href={`/investigations/${item.id}/snapshots/${snapshot.version}`}>Open read-only share page ↗</a>
       <a href={`${apiUrl}/api/investigations/${item.id}/snapshots/${snapshot.version}/verify`} target="_blank" rel="noreferrer">Verify hash ↗</a>
     </article>)}</div>}
   </section>;

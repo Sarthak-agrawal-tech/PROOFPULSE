@@ -5,6 +5,7 @@ export interface SnapshotContent {
   analysis?: unknown;
   researchSources: unknown[];
   contributions: unknown[];
+  mediaAssets: unknown[];
 }
 
 export interface InvestigationSnapshot extends SnapshotContent {
