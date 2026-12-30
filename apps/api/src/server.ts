@@ -12,7 +12,15 @@ import { uploadRouter } from "./uploadthing.js";
 
 const app = express();
 const port = Number(process.env.API_PORT ?? 4000);
-app.use(cors({ origin: process.env.WEB_ORIGIN ?? "http://localhost:3000" }));
+const configuredWebOrigins = (process.env.WEB_ORIGIN ?? "http://localhost:3000").split(",").map((origin) => origin.trim()).filter(Boolean);
+const devWebOrigins = process.env.NODE_ENV === "production" ? [] : [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3001",
+];
+const allowedWebOrigins = new Set([...configuredWebOrigins, ...devWebOrigins]);
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedWebOrigins.has(origin)) }));
 const clerkConfigured = Boolean(process.env.CLERK_SECRET_KEY && process.env.CLERK_PUBLISHABLE_KEY);
 if (clerkConfigured) app.use(clerkMiddleware());
 if (process.env.UPLOADTHING_TOKEN) {
