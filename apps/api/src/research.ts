@@ -7,17 +7,26 @@ export async function researchClaims(claims: string[]): Promise<ResearchSource[]
   if (!apiKey) throw new Error("TAVILY_NOT_CONFIGURED");
 
   const uniqueSources = new Map<string, ResearchSource>();
-  for (const atomicClaim of claims) {
-    const response = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ query: atomicClaim, search_depth: "basic", max_results: 4 }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) throw new Error(`TAVILY_REQUEST_FAILED_${response.status}`);
+  const settled = await Promise.allSettled(
+    claims.map(async (atomicClaim) => {
+      const response = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ query: atomicClaim, search_depth: "basic", max_results: 4 }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) throw new Error(`TAVILY_REQUEST_FAILED_${response.status}`);
+      const payload = (await response.json()) as { results?: TavilyResult[] };
+      return { atomicClaim, results: payload.results ?? [] };
+    })
+  );
 
-    const payload = await response.json() as { results?: TavilyResult[] };
-    for (const result of payload.results ?? []) {
+  let anySucceeded = false;
+  for (const outcome of settled) {
+    if (outcome.status !== "fulfilled") continue;
+    anySucceeded = true;
+    const { atomicClaim, results } = outcome.value;
+    for (const result of results) {
       if (typeof result.title !== "string" || typeof result.url !== "string" || typeof result.content !== "string") continue;
       let url: URL;
       try { url = new URL(result.url); } catch { continue; }
@@ -34,5 +43,6 @@ export async function researchClaims(claims: string[]): Promise<ResearchSource[]
       }
     }
   }
+  if (!anySucceeded && claims.length > 0) throw new Error("TAVILY_REQUEST_FAILED");
   return [...uniqueSources.values()];
 }

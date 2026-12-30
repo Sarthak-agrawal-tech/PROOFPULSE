@@ -4,6 +4,7 @@ import { useAuth } from "@clerk/nextjs";
 import { AuthControls, SignInPrompt } from "../../../components/auth-controls";
 import { useUploadThing } from "../../../lib/uploadthing";
 import { Button } from "@/components/ui/button";
+import { CheckCircle2, XCircle, AlertCircle, Loader2 } from "lucide-react";
 
 type Contribution = { id: string; url: string; title?: string; rationale: string; classification: string; createdAt: string; reviewStatus: "pending_review" | "approved" | "rejected" };
 type ResearchSource = { title: string; url: string; snippet: string; score: number; atomicClaim: string };
@@ -191,6 +192,74 @@ function MediaUploader({ item, onUploaded }: { item: Investigation; onUploaded: 
   </div>;
 }
 
+function VerdictBanner({ item }: { item: Investigation }) {
+  const isPending = item.status === "queued" || item.status === "analyzing";
+  const approved = item.contributions.filter((c) => c.reviewStatus === "approved");
+  const supportingCount = approved.filter((c) => c.classification === "supporting").length;
+  const contradictingCount = approved.filter((c) => c.classification === "contradicting").length;
+  const leadsCount = item.analysis?.researchSources?.length ?? 0;
+
+  let verdict: "true" | "false" | "pending" = "pending";
+  let headline = "UNVERIFIED";
+  let badgeText = "Awaiting source verification";
+
+  if (isPending) {
+    verdict = "pending";
+    headline = "ANALYZING CLAIM…";
+    badgeText = "In progress";
+  } else if (supportingCount > contradictingCount) {
+    verdict = "true";
+    headline = "TRUE";
+    badgeText = "Verified by approved sources";
+  } else if (contradictingCount > supportingCount || item.status === "failed" || item.status === "interrupted" || (item.status === "research_complete" && leadsCount === 0)) {
+    verdict = "false";
+    headline = "FALSE";
+    badgeText = contradictingCount > supportingCount ? "Contradicted by sources" : "No supporting evidence found";
+  }
+
+  const styles = {
+    true: "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+    false: "border-destructive/30 bg-destructive/10 text-destructive",
+    pending: "border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  }[verdict];
+
+  const Icon = isPending
+    ? Loader2
+    : verdict === "true"
+      ? CheckCircle2
+      : verdict === "false"
+        ? XCircle
+        : AlertCircle;
+
+  return (
+    <div className={`mb-6 rounded-xl border p-6 sm:p-8 transition-all ${styles}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Icon className={`h-8 w-8 sm:h-10 sm:w-10 shrink-0 ${isPending ? "animate-spin" : ""}`} />
+          <h2 className="font-serif text-3xl font-semibold tracking-tight sm:text-5xl">
+            {headline}
+          </h2>
+        </div>
+        <span className="rounded-full border border-current/25 bg-background/60 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider">
+          {badgeText}
+        </span>
+      </div>
+      <p className="mt-4 text-sm leading-relaxed text-foreground/90 sm:text-base">
+        {item.analysis?.summary
+          ? item.analysis.summary
+          : isPending
+            ? "Gathering sources and decomposing the claim into checkable statements…"
+            : "No cross-source summary is available yet."}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-muted-foreground">
+        <span>{leadsCount} research {leadsCount === 1 ? "lead" : "leads"}</span>
+        <span>{approved.length} approved {approved.length === 1 ? "source" : "sources"}</span>
+        <span>{item.contributions.length} community {item.contributions.length === 1 ? "submission" : "submissions"}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function InvestigationPage({ params }: { params: Promise<{ id: string }> }) {
   const { getToken } = useAuth();
   const [id, setId] = useState("");
@@ -231,6 +300,7 @@ export default function InvestigationPage({ params }: { params: Promise<{ id: st
   return <main className="shell"><header className="topbar"><a className="brand" href="/">PROOF<span>PULSE</span></a><AuthControls /></header><section className="report">
     <p className="eyebrow">INVESTIGATION / {id.slice(0, 8).toUpperCase()}</p><h1 className="report-title">Claim investigation</h1>
     {error ? <p className="intro">{error}</p> : item ? <>
+      <VerdictBanner item={item} />
       <div className="claim-card"><span className="label">CLAIM SUBMITTED</span><p>{item.claim}</p></div>
       <ShareInvestigation id={item.id} claim={item.claim} onAnalytics={analytics => setItem(current => current ? { ...current, analytics } : current)} />
       <div className="analytics-strip" aria-label="Investigation activity">
