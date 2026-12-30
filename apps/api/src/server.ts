@@ -3,11 +3,11 @@ import cors from "cors";
 import express from "express";
 import { clerkMiddleware, getAuth } from "@clerk/express";
 import { createRouteHandler } from "uploadthing/express";
-import { contributionSchema, submitClaimSchema } from "../../../packages/shared/src/index.js";
+import { contributionSchema, submitClaimSchema } from "./shared.js";
 import { addAnalyticsEvent, addContribution, analyticsEvents, createInvestigation, initializePersistence, investigations, mediaAssets, reviewContribution, saveStore, type Investigation } from "./persistence.js";
 import { analyzeClaim } from "./gemini.js";
 import { researchClaims } from "./research.js";
-import { createSnapshot, verifySnapshot } from "../../../packages/snapshots/src/index.js";
+import { createSnapshot, verifySnapshot } from "./snapshots.js";
 import { uploadRouter } from "./uploadthing.js";
 
 const app = express();
@@ -29,6 +29,13 @@ if (process.env.UPLOADTHING_TOKEN) {
   app.use("/api/uploadthing", (_request, response) => response.status(503).json({ error: "UploadThing is not configured." }));
 }
 app.use(express.json({ limit: "1mb" }));
+
+let persistenceReady: Promise<void> | null = null;
+app.use(async (_request, _response, next) => {
+  if (!persistenceReady) persistenceReady = initializePersistence();
+  await persistenceReady;
+  next();
+});
 
 function requireUser(request: express.Request, response: express.Response): string | null {
   if (!clerkConfigured) return "local-development";
@@ -221,4 +228,8 @@ async function startServer() {
   }
 }
 
-void startServer();
+if (!process.env.VERCEL) {
+  void startServer();
+}
+
+export default app;

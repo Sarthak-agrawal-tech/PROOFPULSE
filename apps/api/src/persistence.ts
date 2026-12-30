@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ClaimAnalysis, EvidenceContribution } from "../../../packages/shared/src/index.js";
-import type { InvestigationSnapshot as SnapshotDocument } from "../../../packages/snapshots/src/index.js";
+import type { ClaimAnalysis, EvidenceContribution } from "./shared.js";
+import type { InvestigationSnapshot as SnapshotDocument } from "./snapshots.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import { prisma } from "./database.js";
 

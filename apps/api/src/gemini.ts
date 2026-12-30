@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { claimAnalysisSchema } from "../../../packages/shared/src/index.js";
+import { claimAnalysisSchema } from "./shared.js";
 
 const responseSchema = {
   type: "OBJECT",

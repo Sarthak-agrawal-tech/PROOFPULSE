@@ -1,4 +1,4 @@
-import type { ResearchSource } from "../../../packages/shared/src/index.js";
+import type { ResearchSource } from "./shared.js";
 
 type TavilyResult = { title?: unknown; url?: unknown; content?: unknown; score?: unknown };
 
